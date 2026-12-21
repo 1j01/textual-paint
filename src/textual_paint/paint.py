@@ -1611,6 +1611,31 @@ Columns: {len(self.palette) // 2}
             return
         self.paste(text)
 
+    _generating = False
+
+    @work
+    async def action_generate_image(self) -> None:
+        """Paste from a user-configured local generator."""
+        from textual_paint.generator import generate
+        script = os.environ.get("TEXTUAL_PAINT_GENERATOR")
+        if not script or self._generating:
+            return
+        self._generating = True
+        original, selection = self.image, self.image.selection
+        try:
+            result = await generate(script)
+        except Exception:
+            self.message_box(_("Paint"), _("Could not load the generated image."), "ok")
+            return
+        finally:
+            self._generating = False
+        if result is None:
+            return
+        if self.image is not original or self.image.selection is not selection:
+            self.message_box(_("Paint"), _("The document or selection changed. Open the generated file manually."), "ok")
+            return
+        self._paste_document(result)
+
     def paste(self, text: str) -> None:
         """Paste the given text (ANSI art allowed), either as a selection, or into a textbox."""
         if self.image.selection and self.image.selection.textbox_mode:
@@ -1626,8 +1651,10 @@ Columns: {len(self.palette) // 2}
             textbox.textbox_edited = True
             self.canvas.refresh_scaled_region(textbox.region)
             return
-        # paste as selection
-        pasted_image = AnsiArtDocument.from_text(text)
+        self._paste_document(AnsiArtDocument.from_text(text))
+
+    def _paste_document(self, pasted_image: AnsiArtDocument) -> None:
+        """Paste an image as a movable selection."""
         def do_the_paste() -> None:
             self.stop_action_in_progress()
             # paste at top left corner of viewport
@@ -2247,6 +2274,9 @@ Columns: {len(self.palette) // 2}
                     Separator(),
                     MenuItem(_("C&opy To..."), self.action_copy_to, 37663, description=_("Copies the selection to a file.")),
                     MenuItem(_("Paste &From..."), self.action_paste_from, 37664, description=_("Pastes a file into the selection.")),
+                    *([MenuItem(_("Paste from generator..."), self.action_generate_image, 37665,
+                                description=_("Pastes an image from a configured local script."))]
+                      if os.environ.get("TEXTUAL_PAINT_GENERATOR") else []),
                 ])),
                 MenuItem(remove_hotkey(_("&View")), submenu=Menu([
                     MenuItem(_("&Tool Box\tCtrl+T"), self.action_toggle_tools_box, 59415, description=_("Shows or hides the tool box.")),
